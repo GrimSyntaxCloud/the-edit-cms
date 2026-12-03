@@ -24,7 +24,7 @@
     "mongodb": "6.21.0",
     "multer": "2.5.0",
     "serverless-http": "^4.0.0",
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.3.0",
