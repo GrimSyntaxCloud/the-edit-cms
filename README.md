@@ -1,10 +1,12 @@
 # The Edit — an editorial CMS
 
+[Live demo](https://gsc-the-edit-student-be.azurewebsites.net/)
+
 A fictional independent publication with a working editorial desk: write and revise stories, manage custom pages and staff roles, attach images, import/export CSV and read JSON feeds. The cobalt, white and ink design turns restored PHP coursework into a contemporary newsroom: a large newspaper masthead, a lead story with an issue rail, and an editorial workspace with persistent tool navigation.
 
 This repository contains two real backend editions:
 
-- **Hosted edition (repository root):** Node.js 22, Express, EJS and MongoDB-compatible Cosmos DB on Azure Static Web Apps Free. Each visitor creates a private, temporary editorial workspace; its data persists in the database across requests and deployments.
+- **Hosted edition (repository root):** Node.js 22, Express, EJS and MongoDB-compatible Cosmos DB on Azure App Service Free (F1) under Azure for Students. Each visitor creates a private, temporary editorial workspace; its data persists in the database across requests and deployments.
 - **Original restored PHP edition (`php-edition/`):** PHP and SQLite for local development, preserved with its setup instructions and test suite. The hosted adaptation does not pretend that Azure runs PHP or put SQLite on a network share.
 
 ## What you can do
@@ -38,37 +40,47 @@ Use fictional credentials and content. A workspace cookie binds your browser to 
 
 ## Retention, privacy and free hosting limits
 
-Every workspace expires **96 hours after creation**. Sign-ins and edits do not extend that deadline. Reads and mutations immediately reject expired workspaces. An hourly cleanup job clears their people, passwords, sessions, stories, pages and images; permanent fictional seed content is retained. GitHub scheduled jobs can be delayed or disabled after repository inactivity, so access expiry is enforced independently of the schedule. Reusing an expired slot also replaces all prior content.
+Every workspace expires **96 hours after creation**. Sign-ins and edits do not extend that deadline. Reads and mutations immediately reject expired workspaces. Scheduled GitHub cleanup is currently paused, so physical deletion by a fixed deadline is not guaranteed. Access expiry is enforced independently of that schedule, and reusing an expired slot replaces all prior content while preserving permanent fictional samples.
 
-A single collection, `portfolio-demos.edit_demo`, contains one permanent seed document and 100 fixed workspace slots. Allocation atomically claims a slot, and a random generation prevents old sessions from accessing a reused slot. Each workspace is a bounded document; optimistic revision checks prevent concurrent writes from silently overwriting each other.
+A scoped demo collection, contains one permanent seed document and 100 fixed workspace slots. Allocation atomically claims a slot, and a random generation prevents old sessions from accessing a reused slot. Each workspace is a bounded document; optimistic revision checks prevent concurrent writes from silently overwriting each other.
 
 Limits keep the showcase small: 100 active workspaces globally; 30 stories, 10 pages, 5 people and 3 images per workspace; a 900 KiB document ceiling. Uploads accept JPEG/PNG up to 2 MiB and 4000×4000, then strip metadata, resize and encode to JPEG at at most 150 KiB each. CSV accepts at most 30 complete stories and 1 MiB. These are documented hosted-demo limits; the preserved local PHP edition has its original larger CSV limit. Normal article/page/user/image workflows are retained.
 
 Passwords use scrypt. Signed HttpOnly, Secure, SameSite cookies bind opaque session tokens to a workspace generation; only token hashes are stored. Sessions last up to eight hours, are revoked on logout and password/role changes, and cannot outlive workspace expiry. Server-side CSRF, ownership and role checks apply to writes. Output is escaped, uploads are decoded/re-encoded, JSON never exposes password/session fields, and CSV exports neutralize formulas. Rate limits and global storage caps bound casual abuse; this public portfolio demo is not a production publishing service or a place for sensitive data.
 
-The deployment uses an existing **Free** Static Web App and existing shared Cosmos throughput. Scripts do not provision resources, change throughput, upgrade subscriptions or alter spending limits. Free service quotas remain finite; do not enable paid scaling to accommodate demo traffic.
+The deployment uses Azure App Service **Free** (F1) and a shared Cosmos DB Free Tier account under Azure for Students. Scripts do not provision resources, change throughput, upgrade subscriptions or alter spending limits. Free service quotas remain finite; do not enable paid scaling to accommodate demo traffic.
 
 ## Azure deployment
 
 The owner configures these **server-only** app settings:
 
-- `MONGODB_URI`: scoped Cosmos Mongo credential with read/write access only to `edit_demo`.
-- `MONGODB_DATABASE`: `portfolio-demos`.
+- `MONGODB_URI`: scoped Cosmos Mongo credential restricted to the app collection.
+- `MONGODB_DATABASE`: the provisioned demo database.
 - `SESSION_SECRET`: a private random secret of at least 32 characters.
 
 Required indexes: unique `_id` (default), and `{kind:1, expiresAt:1}` for allocation/cleanup. There is no TTL index that could delete permanent seed content or fixed slots. Preparation uses the scoped account only after backup and collection/index provisioning by the owner.
 
-`.github/workflows/azure.yml` runs tests, dependency auditing and packaging on pushes/PRs. Deployment is disabled unless repository variable `AZURE_DEPLOY_ENABLED` is `true`; the deploy job uses protected environment `azure` and its `AZURE_STATIC_WEB_APPS_API_TOKEN` secret. The Linux runner installs production dependencies, including the correct native Sharp image library, before uploading. No local `.env`, database, PHP storage or historical credentials enter the release.
+CI runs tests, full and production dependency audits, and legacy package validation.
+The former Static Web Apps deployment job is retired: CI does not publish to App
+Service. Its release uses a separately prepared Node 22/Linux production package,
+including the matching native Sharp library and actual runtime overlay. Verify
+the host entry point, platform port, secure session cookies, scoped database
+configuration, health, and real editorial and image upload/download flows before
+any release. The checked-in legacy package builds `release/site` and `release/api`;
+it is not the current standalone App Service release recipe. No local database,
+.env or PHP storage enters a release.
 
-`.github/workflows/cleanup.yml` runs hourly at minute 29 and manually, with the `DEMO_CLEANUP_ENABLED` gate and the same protected environment. Its `DEMO_CLEANUP_MONGODB_URI` environment secret is a cleanup-scoped connection mapped to `MONGODB_URI`. It clears expired payloads without changing the collection, indexes or capacity. Administrators can run `npm run db:cleanup` explicitly; it reports only the number of cleared workspaces.
-
-`npm run package:azure` creates `release/site` and `release/api`. The adapter preserves multipart image bytes, separate query parameters, multiple cookies and binary image responses. `/api/health` verifies that the database is reachable and prepared; it exposes no connection details. Optional `DEMO_MAINTENANCE=true` blocks the application during maintenance.
+The cleanup workflow remains paused. Do not enable it as part of a deployment.
+Access expiry and slot replacement remain enforced independently of scheduled
+cleanup. `/api/health` reports whether the database is reachable and prepared,
+without exposing connection details. Optional `DEMO_MAINTENANCE=true` blocks
+the application during maintenance.
 
 ## Verification
 
 `npm test` covers authentication and logout/password revocation, CSRF, workspace isolation, role enforcement, article/page workflows, immutable seeds, upload validation, CSV atomicity/export safety, fixed expiry, cleanup and storage caps. Tests also run an ephemeral local MongoDB instance to verify real allocation/CAS/persistence semantics, plus the Azure adapter’s cookies, query routing and binary upload/download round trip. The Mongo binary is downloaded by the test tool if not already cached; no hosted database is used.
 
-`npm audit --omit=dev --audit-level=low` checks production dependencies. Dependabot checks npm and Actions weekly. MongoDB driver major updates are held because the current Cosmos Mongo compatibility endpoint requires the supported 6.x driver; changing that constraint needs a compatibility test.
+`npm audit --omit=dev --audit-level=low` checks production dependencies. Dependabot checks npm and Actions weekly. The current candidate uses MongoDB driver 7.9.1. Future driver upgrades require API integration and actual Cosmos compatibility checks.
 
 ## Provenance
 
